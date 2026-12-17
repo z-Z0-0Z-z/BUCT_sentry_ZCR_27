@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<!-- 文件来源：本项目编写，沿用你 sentry_tools 的 package.xml 格式。
+     文件作用：声明 sentry_navigation 这个包，以及它运行时要用到的东西。 -->
+<package format="3">
+    <name>sentry_navigation</name>
+    <version>1.0.0</version>
+    <description>哨兵导航包</description>
+    <maintainer email="2024030291@buct.edu.cn">Chenrui_Zhang</maintainer>
+    <license>BSD</license>
+    <buildtool_depend>ament_cmake</buildtool_depend>
+
+    <export>
+        <build_type>ament_cmake</build_type>
+    </export>
+</package>

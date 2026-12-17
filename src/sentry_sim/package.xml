@@ -7,6 +7,15 @@
     <maintainer email="2024030291@buct.edu.cn">Chenrui_Zhang</maintainer>
     <license>BSD</license>
 
+      <!-- 底盘插件与云台速度电机插件的编译依赖 -->
+    <depend>rclcpp</depend>
+    <depend>gazebo</depend>
+    <depend>gazebo_ros</depend>
+    <depend>geometry_msgs</depend>
+    <depend>nav_msgs</depend>
+    <depend>tf2_ros</depend>
+    <depend>std_msgs</depend>
+
     <buildtool_depend>ament_cmake</buildtool_depend>
 
       <!-- 共用描述、接口、导航和工具 -->
@@ -21,13 +30,11 @@
     <exec_depend>ros2launch</exec_depend>
 
     <!-- Gazebo Classic -->
-    <exec_depend>gazebo_ros</exec_depend>
     <exec_depend>gazebo_plugins</exec_depend>
 
     <!-- Python 节点 -->
     <exec_depend>rclpy</exec_depend>
     <exec_depend>trajectory_msgs</exec_depend>
-    <exec_depend>tf2_ros</exec_depend>
 
     <export>
         <build_type>ament_cmake</build_type>

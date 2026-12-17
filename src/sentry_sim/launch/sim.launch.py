@@ -21,9 +21,19 @@ import os
 import xacro
 from ament_index_python.packages import get_package_share_directory,get_package_prefix #`libros2_livox.so` 装在`install/ros2_livox_simulation/lib/` ，这个目录不在 Gazebo 默认搜索路径里。不加这一步，Gazebo 启动时会报找不到插件，或者传感器静默不工作。
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription, TimerAction, SetEnvironmentVariable
+from launch.actions import (
+    DeclareLaunchArgument,
+    IncludeLaunchDescription,
+    OpaqueFunction,
+    RegisterEventHandler,
+    SetEnvironmentVariable,
+)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
+from launch.conditions import IfCondition
+from launch.event_handlers import OnProcessExit
+from launch.substitutions import LaunchConfiguration
+from launch_ros.parameter_descriptions import ParameterValue
 
 def generate_launch_description():
     # =========================================================================
@@ -37,30 +47,30 @@ def generate_launch_description():
     xacro_path = os.path.join(sim_share, 'urdf', 'sentry_sim.xacro')
 
     # =========================================================================
-    # 2. 机器人描述
-    # 来源：xacro 官方 Python API
-    # 作用：展开仿真 xacro，并把 package:// 换成 file://
-    #       Gazebo 11 遇到 package:// 会静默跳过模型级插件。
+    # 2
     # =========================================================================
-    #在 ROS/ROS2 里把 .xacro 文件解析成 URDF 字符串：
-    robot_description = xacro.process_file(xacro_path).toxml()
-    robot_description = robot_description.replace(
-        'package://sentry_description',
-        'file://' + description_share,#这里是 sentry_description 的绝对路径
-    )
-    # =========================================================================
-    # 3.发布机器人各个关节状态的节点
-    # =========================================================================
-    robot_state_publisher = Node(
-        package='robot_state_publisher',
-        executable='robot_state_publisher',
-        name='robot_state_publisher',
-        output='screen',
-        parameters=[{
-            'robot_description': robot_description,
-            'use_sim_time': True,
-        }],
-    )
+    def make_robot_state_publisher(context):
+        fixed_base = LaunchConfiguration('fixed_base').perform(context)
+        robot_description = xacro.process_file(
+            xacro_path,
+            mappings={'fixed_base': fixed_base.strip().lower()}).toxml()
+        robot_description = robot_description.replace(
+            'package://sentry_description',
+            'file://' + description_share,
+        )
+        return [Node(
+            package='robot_state_publisher',
+            executable='robot_state_publisher',
+            name='robot_state_publisher',
+            output='screen',
+            parameters=[{
+                'robot_description': robot_description,
+                'use_sim_time': True,
+            }],
+        )]
+
+    robot_state_publisher = OpaqueFunction(function=make_robot_state_publisher)
+
     # =========================================================================
     # 4. Gazebo 环境变量
     # =========================================================================
@@ -69,16 +79,22 @@ def generate_launch_description():
     gazebo_model_path = os.pathsep.join(
         [p for p in (models_path, '/usr/share/gazebo-11/models', existing_model_path) if p]
     )
-        # =========================================================================
+    # =========================================================================
     # 4.1 Gazebo 插件搜索路径
     # 来源：Gazebo 11 的 GAZEBO_PLUGIN_PATH 环境变量
     # 作用：libros2_livox.so 装在 install/ros2_livox_simulation/lib 下，
     #       不把该目录加进来，Gazebo 加载传感器插件时会失败。
     # =========================================================================
     livox_prefix = get_package_prefix('ros2_livox_simulation')
+    sim_prefix = get_package_prefix('sentry_sim')
     existing_plugin_path = os.environ.get('GAZEBO_PLUGIN_PATH', '')
+    # 本包自写的底盘插件装在install/sentry_sim/lib，
+    # 不把该目录加进来，Gazebo会报找不到libgazebo_ros_planar_base.so
     gazebo_plugin_path = os.pathsep.join(
-        [p for p in (os.path.join(livox_prefix, 'lib'), existing_plugin_path) if p]
+        [p for p in (
+            os.path.join(sim_prefix, 'lib'),
+            os.path.join(livox_prefix, 'lib'),
+            existing_plugin_path) if p]
     )
     # =========================================================================
     # 5. Gazebo
@@ -95,6 +111,15 @@ def generate_launch_description():
     # 7. 在 Gazebo 中生成机器人
     # 蓝方侧空地 (10.05, 3.20)，朝向 -X
     # =========================================================================
+    spin_arg = DeclareLaunchArgument(
+        'spin_gimbal', default_value='true',
+        description='是否让大 yaw 连续旋转扫描',
+    )
+
+    fixed_base_arg = DeclareLaunchArgument(
+        'fixed_base', default_value='false',
+        description='是否钉住底盘并关闭底盘插件（FAST-LIO 自旋验证用）',
+    )
     spawn_entity = Node(
         package='gazebo_ros',
         executable='spawn_entity.py',
@@ -105,7 +130,7 @@ def generate_launch_description():
             '-entity', 'sentry',
             '-x', '10.05',
             '-y', '0.50',
-            '-z', '0.00',
+            '-z', '0.02',
             '-Y', '3.14159',
         ]
     )
@@ -119,14 +144,43 @@ def generate_launch_description():
         output='screen',
         parameters=[{
             'use_sim_time': True,
+            # 大 yaw 由 gimbal_spin 连续驱动时，绝对角度消息不打断它
+            'auto_spin_bigyaw': ParameterValue(
+                LaunchConfiguration('spin_gimbal'), value_type=bool
+            ),
         }],
     )
 
+    gimbal_spin = Node(
+        package='sentry_tools',
+        executable='gimbal_spin',
+        name='gimbal_spin',
+        output='screen',
+        parameters=[{
+            'use_sim_time': True,
+            'spin_speed': 3.0,
+            'publish_rate': 10.0,
+        }],
+        condition=IfCondition(LaunchConfiguration('spin_gimbal')),
+    )
+
+    def after_spawn(event, context):
+        if context.is_shutdown:
+            return []
+        if event.returncode != 0:
+            raise RuntimeError('Gazebo 生成 sentry 失败，退出码 %d' % event.returncode)
+        return [sim_gimbal_adapter, gimbal_spin]
+
+    spawn_handler = RegisterEventHandler(
+        OnProcessExit(target_action=spawn_entity, on_exit=after_spawn))
+
     return LaunchDescription([
+        spin_arg,
+        fixed_base_arg,
         SetEnvironmentVariable('GAZEBO_MODEL_PATH', gazebo_model_path),
         SetEnvironmentVariable('GAZEBO_PLUGIN_PATH', gazebo_plugin_path),
         robot_state_publisher,
         gazebo,
-        TimerAction(period=2.0,actions=[spawn_entity]),#延时2秒后生成机器人
-        TimerAction(period=5.0, actions=[sim_gimbal_adapter]),
+        spawn_handler,
+        spawn_entity,
     ])

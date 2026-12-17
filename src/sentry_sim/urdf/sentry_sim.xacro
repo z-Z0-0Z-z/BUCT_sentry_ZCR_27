@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <robot name="sentry_sim" xmlns:xacro="http://ros.org/wiki/xacro">
+  <!-- 仿真开关：fixed_base=true 时钉住底盘并去掉底盘速度插件。
+       来源：本项目；第 3 块 FAST-LIO 自旋验证用。
+       launch 不传这个参数时取默认值 false，底盘速度插件正常加载。 -->
+  <xacro:arg name="fixed_base" default="false"/>
   <xacro:include filename="$(find sentry_description)/urdf/sentry.urdf"/>
 
     <!-- =========================================================================
@@ -100,6 +104,7 @@
           </linear_acceleration>
         </imu>
         <plugin name="mid360s_imu_plugin" filename="libgazebo_ros_imu_sensor.so">
+          <frame_name>mid360s</frame_name>
           <ros>
             <namespace>/</namespace>
             <remapping>~/out:=livox/imu</remapping>
@@ -126,38 +131,65 @@
          放在所有 link/joint 之后，生成的顺序才是 <static> 再 <plugin>。
     ========================================================================= -->
     <gazebo>
-    <!-- 底盘平面移动插件。
-        update_rate       插件更新频率，50Hz
-        publish_odom      是否发布 /odom
-        publish_odom_tf   是否发布 odom -> base_link 的 TF
-        odometry_frame    里程计坐标系名字
-        robot_base_frame  机器人本体坐标系名字（必须和 URDF 里的 base_link 一致） -->
-        <plugin name="planar_move" filename="libgazebo_ros_planar_move.so">
-            <ros>
-                <!--话题的命名空间（前缀）-->
-                <namespace>/sentry</namespace>
-                <!--gazebo等默认订阅的都是cmd_vel，但是可以这样改名-->
-                <remapping>cmd_vel:=cmd_vel</remapping>
-                <remapping>odom:=odom</remapping>
-            </ros>
-            <update_rate>50</update_rate>
-            <publish_odom>true</publish_odom>
-            <publish_odom_tf>true</publish_odom_tf>
-            <odometry_frame>odom</odometry_frame>
-            <robot_base_frame>base_link</robot_base_frame>
-        </plugin>
+        <!-- 底盘平面移动插件（2026-12-15 替换）。
+             来源：本项目自写 src/gazebo_ros_planar_base.cpp。
+             作用：只给 base_link 施加速度，保持出生高度和近水平姿态；
+                   发布 /sentry/odom 和 odom -> base_link 的 TF。
+             为什么不用官方 gazebo_ros_planar_move：
+               官方插件每帧对整个 model 重设速度，会把云台关节角速度一起清零。
+             注意：插件内部订阅 cmd_vel、发布 odom，都是相对名，
+                   加上 namespace /sentry 后就是 /sentry/cmd_vel、/sentry/odom。 -->
+        <xacro:unless value="$(arg fixed_base)">
+          <plugin name="planar_base" filename="libmy_gazebo_ros_planar_move.so">
+              <ros>
+                  <namespace>/sentry</namespace>
+              </ros>
+          </plugin>
+        </xacro:unless>
 
-    <!-- 来源：ROS 2 Humble gazebo_plugins / gazebo_ros_joint_pose_trajectory.cpp
-        作用：订阅 JointTrajectory，直接对关节调用 SetPosition()，不走动力学。
-        参数：update_rate 100Hz；remapping 把默认话题 set_joint_trajectory
-            改名为 gimbal_trajectory，配合 namespace /sentry 得到
-            /sentry/gimbal_trajectory。 -->
-    <plugin name="gimbal_joint_trajectory" filename="libgazebo_ros_joint_pose_trajectory.so">
+    <!-- =====================================================================
+         云台三个关节速度电机（2026-12-15）
+         来源：本项目自己编写，源码见 src/gazebo_ros_joint_velocity.cpp
+         作用：订阅 std_msgs/Float64 目标角速度，每个物理步调用
+               joint->SetParam("vel")，由 Gazebo 物理引擎积分出 link 角速度。
+               这样 IMU 陀螺、/joint_states 的 velocity 和点云姿态一致，
+               底盘移动时云台不再抖动，FAST_LIO 才能在云台自旋时工作。
+
+         为什么不用 gazebo_ros_joint_pose_trajectory：
+           它的 OnUpdate 每次都会 model_->SetWorldPose(reference_pose)，
+           把整车 link 速度清零（实测 joint velocity 和 IMU 陀螺恒为 0），
+           底盘速度也会被反复抹掉。
+
+         参数：
+           joint_name  目标关节
+           topic       目标角速度话题，由 sim_gimbal_adapter 发布
+           max_force   速度电机最大力矩；设 0 关节不会动
+         ===================================================================== -->
+    <plugin name="gimbal_bigyaw_velocity" filename="libmy_gazebo_ros_joint_velocity.so">
       <ros>
         <namespace>/sentry</namespace>
-        <remapping>set_joint_trajectory:=gimbal_trajectory</remapping>
       </ros>
-      <update_rate>100</update_rate>
+      <joint_name>bigyawjoint</joint_name>
+      <topic>/sentry/gimbal_controller/bigyaw_velocity</topic>
+      <max_force>50.0</max_force>
+    </plugin>
+
+    <plugin name="gimbal_smallyaw_velocity" filename="libmy_gazebo_ros_joint_velocity.so">
+      <ros>
+        <namespace>/sentry</namespace>
+      </ros>
+      <joint_name>smallyawjoint</joint_name>
+      <topic>/sentry/gimbal_controller/smallyaw_velocity</topic>
+      <max_force>20.0</max_force>
+    </plugin>
+
+    <plugin name="gimbal_pitch_velocity" filename="libmy_gazebo_ros_joint_velocity.so">
+      <ros>
+        <namespace>/sentry</namespace>
+      </ros>
+      <joint_name>pitchjoint</joint_name>
+      <topic>/sentry/gimbal_controller/pitch_velocity</topic>
+      <max_force>20.0</max_force>
     </plugin>
 
     <!-- 来源：gazebo_plugins / gazebo_ros_joint_state_publisher.cpp

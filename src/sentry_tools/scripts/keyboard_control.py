@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 文件来源：
-  本项目编写，按键读取参考 ROS 2 官方 teleop_twist_keyboard 的 termios/cbreak 做法。
+  按键读取参考 ROS 2 官方 teleop_twist_keyboard 的 termios/cbreak 做法。
 
 文件作用：
   用键盘同时控制：
@@ -41,9 +41,9 @@ class SentryTeleop(Node):
         super().__init__('keyboard_control')
 
         # 底盘速度发布者
-        self.cmd_vel_pub = self.create_publisher(Twist, 'sentry/cmd_vel', 10)
+        self.cmd_vel_pub = self.create_publisher(Twist, '/sentry/cmd_vel', 10)
         # 云台指令发布者：仿真/真机共用
-        self.gimbal_pub = self.create_publisher(GimbalCmd, 'sentry/cmd_gimbal', 10)
+        self.gimbal_pub = self.create_publisher(GimbalCmd, '/sentry/cmd_gimbal', 10)
 
         # 底盘速度状态
         self.vx = 0.0
@@ -84,6 +84,8 @@ class SentryTeleop(Node):
         msg.big_yaw = self.big_yaw
         msg.small_yaw = self.small_yaw
         msg.pitch = self.pitch
+        # 键盘只发目标角度，走绝对角度模式
+        msg.mode = GimbalCmd.MODE_ABSOLUTE
         self.gimbal_pub.publish(msg)
 
     def print_help(self):
