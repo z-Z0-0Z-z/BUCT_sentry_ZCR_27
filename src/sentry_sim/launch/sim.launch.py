@@ -9,7 +9,7 @@
     3) 云台适配器 + 大 yaw 连续旋转（gimbal_spin）
     4) RViz
     5) 机器人生成成功后 include sentry_navigation 的 nav.launch.py
-       （当前只有 Mid-360 点云累积 -> /sentry/scan；第 5 块再加 Nav2）
+       （Nav2 + Mid-360 点云累积 -> /sentry/scan + 生命周期启动 + 可选巡逻）
   所有 ROS 节点、TF、RViz 统一放在 /sentry 命名空间（北极熊方案）。
 
 用法：
@@ -31,7 +31,7 @@ from launch.actions import (
     RegisterEventHandler,
     SetEnvironmentVariable,
 )
-from launch.conditions import IfCondition
+from launch.conditions import IfCondition, UnlessCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
@@ -70,6 +70,10 @@ def generate_launch_description():
     rviz_arg = DeclareLaunchArgument(
         'rviz', default_value='true',
         description='是否启动 RViz',
+    )
+    patrol_arg = DeclareLaunchArgument(
+        'patrol', default_value='false',
+        description='是否启动哨兵巡逻决策树',
     )
 
     # =========================================================================
@@ -162,7 +166,32 @@ def generate_launch_description():
             '-Y', '3.14159',
         ]
     )
-
+    # =========================================================================
+    # 6.1 仿真定位：静态 map -> odom
+    # 作用：仿真里底盘的 /sentry/odom 就是场地真值，map 与 odom 对齐。
+    #       发布静态 map->odom，Nav2 不依赖 AMCL 做定位。
+    #       它在 sentry_group 里，TF 重映射后发到 /sentry/tf_static。
+    #       fixed_base:=true 时关闭，留给第 6 块 LIO 自己发 map->odom。
+    # =========================================================================
+    static_map_odom = Node(
+        package='tf2_ros',
+        #executable='static_transform_publisher'：ROS 官方包自带的工具，专门发布“永远不变的那一跳 TF”
+        executable='static_transform_publisher',
+        name='static_map_odom',
+        output='screen',
+        arguments=[
+            # 平移和旋转全部为 0：map 与 odom 两个坐标系完全重合（单位变换）
+            #子坐标系相对父坐标系没有平移
+            '--x', '0', '--y', '0', '--z', '0',
+            #子坐标系相对父坐标系没有旋转
+            '--yaw', '0', '--pitch', '0', '--roll', '0',
+            # 发布的是 map -> odom 这一跳
+            '--frame-id', 'map', '--child-frame-id', 'odom',
+        ],
+        parameters=[{'use_sim_time': True}],
+        condition=UnlessCondition(LaunchConfiguration('fixed_base')),
+    )
+    
     # =========================================================================
     # 7. 云台控制节点
     #    7.1 sim_gimbal_adapter：订阅 /sentry/cmd_gimbal 和 /sentry/joint_states，
@@ -201,7 +230,7 @@ def generate_launch_description():
 
     # =========================================================================
     # 8. 共用导航（sentry_navigation）
-    #    作用：Mid-360 点云累积 -> /sentry/scan；第 5 块在这里面继续加 Nav2。
+    #    作用：Nav2 + Mid-360 点云累积 -> /sentry/scan + 生命周期启动 + 可选巡逻。
     #    说明：nav.launch.py 内部自己 PushRosNamespace('sentry')，
     #          所以这里直接 include，不要套进 sentry_group，否则变成 /sentry/sentry。
     #    注意：这个 include 在 after_spawn 里才真正执行（机器人生成成功后启动）。
@@ -211,7 +240,10 @@ def generate_launch_description():
             os.path.join(navigation_share, 'launch', 'nav.launch.py')
         ),
         launch_arguments={
+            # 仿真里所有节点都用 Gazebo 的 /clock
             'use_sim_time': 'true',
+            # patrol:=true 时才会启动 sentry_patrol 巡逻决策树
+            'patrol': LaunchConfiguration('patrol'),
         }.items(),
     )
 
@@ -277,6 +309,7 @@ def generate_launch_description():
         SetRemap('/tf', 'tf'),
         SetRemap('/tf_static', 'tf_static'),
         robot_state_publisher,
+        static_map_odom,
         spawn_entity,
         rviz,
     ])
@@ -290,6 +323,7 @@ def generate_launch_description():
         spin_arg,
         fixed_base_arg,
         rviz_arg,
+        patrol_arg,
         SetEnvironmentVariable('GAZEBO_MODEL_PATH', gazebo_model_path),
         SetEnvironmentVariable('GAZEBO_PLUGIN_PATH', gazebo_plugin_path),
         spawn_handler,

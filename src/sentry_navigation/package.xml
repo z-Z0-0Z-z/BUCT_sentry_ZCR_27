@@ -1,7 +1,9 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
-<!-- 文件来源：本项目编写，沿用你 sentry_tools 的 package.xml 格式。
-     文件作用：声明 sentry_navigation 这个包，以及它运行时要用到的东西。 -->
+<!--
+  文件来源：本项目编写，沿用 sentry_tools 的 package.xml 格式。
+  文件作用：声明 sentry_navigation 这个包，以及它运行时要用到的依赖。
+-->
 <package format="3">
     <name>sentry_navigation</name>
     <version>1.0.0</version>
@@ -10,13 +12,22 @@
     <license>BSD</license>
     <buildtool_depend>ament_cmake</buildtool_depend>
 
-        <!-- Python 节点依赖 -->
-    <exec_depend>rclpy</exec_depend>
-    <exec_depend>sensor_msgs</exec_depend>
-    <exec_depend>sensor_msgs_py</exec_depend>
-    <exec_depend>tf2_ros</exec_depend>
-    <exec_depend>python3-numpy</exec_depend>
-    
+    <!-- Python 节点依赖 -->
+    <exec_depend>rclpy</exec_depend>              <!-- ROS 2 Python 客户端库 -->
+    <exec_depend>sensor_msgs</exec_depend>        <!-- LaserScan / PointCloud2 / Imu 消息 -->
+    <exec_depend>sensor_msgs_py</exec_depend>     <!-- 读 PointCloud2 的 read_points -->
+    <exec_depend>tf2_ros</exec_depend>            <!-- TF 缓存和坐标变换查询 -->
+    <exec_depend>python3-numpy</exec_depend>      <!-- 点云矩阵运算 -->
+    <exec_depend>geometry_msgs</exec_depend>      <!-- PoseStamped / Twist 消息 -->
+    <exec_depend>nav_msgs</exec_depend>           <!-- Odometry 消息 -->
+    <exec_depend>std_srvs</exec_depend>           <!-- Trigger 服务（查 is_active） -->
+
+    <!-- Nav2 -->
+    <exec_depend>nav2_bringup</exec_depend>            <!-- Nav2 官方 launch（bringup_launch.py） -->
+    <exec_depend>nav2_msgs</exec_depend>               <!-- ManageLifecycleNodes 服务 -->
+    <exec_depend>nav2_simple_commander</exec_depend>   <!-- BasicNavigator（巡逻节点用） -->
+    <exec_depend>ros2launch</exec_depend>              <!-- ros2 launch -->
+
     <export>
         <build_type>ament_cmake</build_type>
     </export>
