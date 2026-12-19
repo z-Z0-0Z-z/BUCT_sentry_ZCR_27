@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-文件来源：本项目编写，参照 ZCR_27_sentry 的 nav.launch.py（当前只含 /scan 生成）。
+文件来源：本项目编写，参照 ZCR_27_sentry 的 nav.launch.py。
 文件作用：
-  仿真/真机共用的导航启动。本块只有 Mid-360 点云累积，
-  第 5 块在这里继续加 Nav2、生命周期启动和巡逻。
+  仿真/真机共用的导航启动。本块只有 Mid-360 点云累积 -> /sentry/scan，
+  所有节点统一放进 /sentry 命名空间（北极熊方案）。
+  第 5 块在这里继续加 Nav2（传 namespace='sentry'、use_namespace='true'）、
+  生命周期启动和巡逻。
 
 调用方：
   仿真：sentry_sim/launch/sim.launch.py 在机器人生成后 include 本文件
@@ -17,9 +19,10 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, GroupAction
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node
+from launch_ros.actions import Node, PushRosNamespace, SetRemap
+
 
 def generate_launch_description():
     pkg_share = get_package_share_directory('sentry_navigation')
@@ -35,6 +38,8 @@ def generate_launch_description():
     # Mid-360 多帧累积 -> /sentry/scan
     # 说明：大 yaw 以 3 rad/s 连续旋转，2.5 秒可以扫过一整圈，
     #       把这段窗口内的点云按 TF 累积到 odom，再转到当前 base_link。
+    # 命名空间：节点放进 /sentry，/tf -> tf、/tf_static -> tf_static，
+    #           让 TransformListener 监听 /sentry/tf、/sentry/tf_static。
     # =========================================================================
     scan_accumulator = Node(
         package='sentry_navigation',
@@ -58,7 +63,14 @@ def generate_launch_description():
         }],
     )
 
+    sentry_group = GroupAction([
+        PushRosNamespace(namespace='sentry'),
+        SetRemap('/tf', 'tf'),
+        SetRemap('/tf_static', 'tf_static'),
+        scan_accumulator,
+    ])
+
     return LaunchDescription([
         use_sim_time_arg,
-        scan_accumulator,
+        sentry_group,
     ])

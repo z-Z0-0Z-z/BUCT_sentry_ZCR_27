@@ -5,15 +5,15 @@
 #
 # 文件作用：
 #   启动 RViz2 时自动加载：
-#     1) RobotModel：机器人模型
-#     2) TF：坐标树
+#     1) RobotModel：机器人模型（/sentry/robot_description）
+#     2) TF：坐标树（RViz 节点在 /sentry 下，监听 /sentry/tf）
 #     3) LaserScan：/sentry/scan
-#     4) PointCloud2：Mid-360 点云
+#     4) PointCloud2：Mid-360 点云（/sentry/livox/lidar/pointcloud）
 #     5) Odometry：/sentry/odom
 #
 # 说明：
 #   Fixed Frame 暂时设为 odom（当前还没有地图和 map->odom）。
-#   第 5 块接入 Nav2 后改成 map，并补 Map 和 Path 显示。
+#   第 5 块接入 Nav2 后改成 map，并补 Map（/sentry/map）和 Path（/sentry/plan）显示。
 # =============================================================================
 Panels:
   - Class: rviz_common/Displays
@@ -37,14 +37,14 @@ Visualization Manager:
       Reference Frame: <Fixed Frame>
 
     # -------------------------------------------------------------------------
-    # 机器人模型：从 /robot_description 话题读取。
+    # 机器人模型：从 /sentry/robot_description 话题读取。
     # -------------------------------------------------------------------------
     - Class: rviz_default_plugins/RobotModel
       Name: RobotModel
       Enabled: true
       Description Source: Topic
       Description Topic:
-        Value: /robot_description
+        Value: /sentry/robot_description
         Depth: 5
         Durability Policy: Transient Local
         Reliability Policy: Reliable
@@ -82,13 +82,13 @@ Visualization Manager:
       Alpha: 1
 
     # -------------------------------------------------------------------------
-    # Mid-360 原始点云。
+    # Mid-360 原始点云：话题 /sentry/livox/lidar/pointcloud。
     # -------------------------------------------------------------------------
     - Class: rviz_default_plugins/PointCloud2
       Name: Mid360PointCloud
       Enabled: true
       Topic:
-        Value: /livox/lidar/pointcloud
+        Value: /sentry/livox/lidar/pointcloud
         Depth: 5
         Durability Policy: Volatile
         Reliability Policy: Best Effort

@@ -63,7 +63,7 @@ class SimGimbalAdapter(Node):
         )
         # 关节反馈，用于绝对角度的 P 控制
         self.joint_sub = self.create_subscription(
-            JointState, '/joint_states', self.on_joint_state, 10
+            JointState, '/sentry/joint_states', self.on_joint_state, 10
         )
 
         # 当前目标角度

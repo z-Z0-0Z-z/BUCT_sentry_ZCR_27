@@ -100,7 +100,7 @@ class Mid360ScanAccumulator(Node):
         self.pub = self.create_publisher(LaserScan, '/sentry/scan', 10)
         
         self.sub = self.create_subscription(
-            PointCloud2, '/livox/lidar/pointcloud', self.on_cloud, qos_profile_sensor_data
+            PointCloud2, '/sentry/livox/lidar/pointcloud', self.on_cloud, qos_profile_sensor_data
         )
         rate = self.get_parameter('publish_rate').value
         self.timer = self.create_timer(1.0 / rate, self.publish_scan)
