@@ -1,0 +1,163 @@
+# =============================================================================
+# 文件来源：
+#   本项目编写，格式遵循 ROS 2 官方 RViz2 配置文件规范。
+#   基础骨架参考 sentry_description/rviz/urdf.rviz 与 ZCR_27_sentry 的 nav.rviz。
+#
+# 文件作用：
+#   启动 RViz2 时自动加载：
+#     1) RobotModel：机器人模型
+#     2) TF：坐标树
+#     3) LaserScan：/sentry/scan
+#     4) PointCloud2：Mid-360 点云
+#     5) Odometry：/sentry/odom
+#
+# 说明：
+#   Fixed Frame 暂时设为 odom（当前还没有地图和 map->odom）。
+#   第 5 块接入 Nav2 后改成 map，并补 Map 和 Path 显示。
+# =============================================================================
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+
+Visualization Manager:
+  Class: ""
+  Displays:
+    # -------------------------------------------------------------------------
+    # 网格：地面参考。
+    # -------------------------------------------------------------------------
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 0.5
+      Plane Cell Count: 30
+      Color: 160; 160; 164
+      Alpha: 0.4
+      Reference Frame: <Fixed Frame>
+
+    # -------------------------------------------------------------------------
+    # 机器人模型：从 /robot_description 话题读取。
+    # -------------------------------------------------------------------------
+    - Class: rviz_default_plugins/RobotModel
+      Name: RobotModel
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+        Depth: 5
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+      Visual Enabled: true
+      Collision Enabled: false
+      Alpha: 1
+
+    # -------------------------------------------------------------------------
+    # TF 坐标树。
+    # -------------------------------------------------------------------------
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Marker Scale: 0.3
+      Show Names: true
+      Show Axes: true
+      Show Arrows: false
+      Update Interval: 0
+
+    # -------------------------------------------------------------------------
+    # 2D 激光：由 Mid-360 点云累积得到，话题 /sentry/scan。
+    # -------------------------------------------------------------------------
+    - Class: rviz_default_plugins/LaserScan
+      Name: LaserScan
+      Enabled: true
+      Topic:
+        Value: /sentry/scan
+        Depth: 5
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+      Style: Flat Squares
+      Size (m): 0.03
+      Color Transformer: FlatColor
+      Color: 255; 0; 0
+      Alpha: 1
+
+    # -------------------------------------------------------------------------
+    # Mid-360 原始点云。
+    # -------------------------------------------------------------------------
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Mid360PointCloud
+      Enabled: true
+      Topic:
+        Value: /livox/lidar/pointcloud
+        Depth: 5
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+      Style: Points
+      Size (Pixels): 2
+      Color Transformer: AxisColor
+      Axis: Z
+      Alpha: 1
+      Decay Time: 0
+      Position Transformer: XYZ
+      Use Fixed Frame: true
+
+    # -------------------------------------------------------------------------
+    # 里程计：话题 /sentry/odom。
+    # -------------------------------------------------------------------------
+    - Class: rviz_default_plugins/Odometry
+      Name: Odometry
+      Enabled: true
+      Topic:
+        Value: /sentry/odom
+        Depth: 5
+        Durability Policy: Volatile
+        Reliability Policy: Reliable
+      Keep: 100
+      Shape:
+        Alpha: 1
+        Axes Length: 0.3
+        Axes Radius: 0.03
+        Color: 255; 25; 0
+        Head Length: 0.1
+        Head Radius: 0.05
+        Shaft Length: 0.3
+        Shaft Radius: 0.02
+
+  Enabled: true
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: odom
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/FocusCamera
+    - Class: rviz_default_plugins/Measure
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Name: Current View
+      Target Frame: base_link
+      Distance: 6.0
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0.2
+      Pitch: 0.5
+      Yaw: 0.8
+      Near Clip Distance: 0.01
+      Far Clip Distance: 100
+      FOV: 1.047
+    Saved: ~
+
+Window Geometry:
+  Height: 900
+  Width: 1500
+  Displays:
+    collapsed: false
+  Views:
+    collapsed: false
+  Toolbars:
+    toolButtonStyle: 2

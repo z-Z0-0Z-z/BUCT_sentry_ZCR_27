@@ -42,9 +42,11 @@ def generate_launch_description():
     sim_share = get_package_share_directory('sentry_sim')
     description_share = get_package_share_directory('sentry_description')
     gazebo_ros_share = get_package_share_directory('gazebo_ros')
+    navigation_share = get_package_share_directory('sentry_navigation')
 
     world_path = os.path.join(sim_share, 'worlds', 'rmul_2027.world')
     xacro_path = os.path.join(sim_share, 'urdf', 'sentry_sim.xacro')
+    rviz_path = os.path.join(navigation_share, 'rviz', 'nav.rviz')
 
     # =========================================================================
     # 2
@@ -120,6 +122,11 @@ def generate_launch_description():
         'fixed_base', default_value='false',
         description='是否钉住底盘并关闭底盘插件（FAST-LIO 自旋验证用）',
     )
+
+    rviz_arg = DeclareLaunchArgument(
+        'rviz', default_value='true',
+        description='是否启动 RViz',
+    )
     spawn_entity = Node(
         package='gazebo_ros',
         executable='spawn_entity.py',
@@ -164,23 +171,54 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('spin_gimbal')),
     )
 
+    # =========================================================================
+    # 共用导航（sentry_navigation）
+    # 作用：Mid-360 点云累积 -> /sentry/scan。第 5 块在这里面继续加 Nav2。
+    # 机器人生成后启动，保证 TF 和点云都已就绪。
+    # =========================================================================
+    navigation = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(navigation_share, 'launch', 'nav.launch.py')
+        ),
+        launch_arguments={
+            'use_sim_time': 'true',
+        }.items(),
+    )
+
     def after_spawn(event, context):
         if context.is_shutdown:
             return []
         if event.returncode != 0:
             raise RuntimeError('Gazebo 生成 sentry 失败，退出码 %d' % event.returncode)
-        return [sim_gimbal_adapter, gimbal_spin]
+        return [sim_gimbal_adapter, gimbal_spin, navigation]
 
     spawn_handler = RegisterEventHandler(
         OnProcessExit(target_action=spawn_entity, on_exit=after_spawn))
 
+    # =========================================================================
+    # 10. RViz：导航调试视图
+    # 说明：配置文件在 sentry_navigation/rviz/nav.rviz；
+    #       rviz:=false 可以关掉。
+    # =========================================================================
+    rviz = Node(
+        package='rviz2',
+        executable='rviz2',
+        name='rviz2',
+        output='screen',
+        arguments=['-d', rviz_path],
+        parameters=[{'use_sim_time': True}],
+        condition=IfCondition(LaunchConfiguration('rviz')),
+    )
+
     return LaunchDescription([
         spin_arg,
         fixed_base_arg,
+        rviz_arg,
         SetEnvironmentVariable('GAZEBO_MODEL_PATH', gazebo_model_path),
         SetEnvironmentVariable('GAZEBO_PLUGIN_PATH', gazebo_plugin_path),
         robot_state_publisher,
         gazebo,
+        rviz,
         spawn_handler,
         spawn_entity,
     ])

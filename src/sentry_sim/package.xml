@@ -36,6 +36,9 @@
     <exec_depend>rclpy</exec_depend>
     <exec_depend>trajectory_msgs</exec_depend>
 
+    <!-- 导航 -->
+    <exec_depend>sentry_navigation</exec_depend>
+
     <export>
         <build_type>ament_cmake</build_type>
     </export>
