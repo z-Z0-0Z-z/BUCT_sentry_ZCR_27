@@ -1,0 +1,76 @@
+# =============================================================================
+# 文件来源：hku-mars/FAST_LIO ROS2 分支 config/mid360.yaml
+#       （https://github.com/hku-mars/FAST_LIO/blob/ROS2/config/mid360.yaml）
+# 修改：按本项目仿真条件改 4 处，其余保持上游默认，便于以后对照排错
+#       1) mapping.extrinsic_T 改为 [0,0,0]
+#          仿真里 IMU 和雷达都挂在 mid360s 同一个 link 上，安装平移为 0
+#       2) mapping.extrinsic_est_en 改为 false
+#          安装关系已知，不做在线估计，避免仿真里被估计跑偏
+#       3) pcd_save.pcd_save_en 改为 false
+#          仿真不保存点云地图
+#       4) common.lid_topic / imu_topic 改为 /sentry/livox/...（统一命名空间）
+#
+# 文件作用：给 fast_lio（fastlio_mapping 节点）提供仿真用的全部参数。
+#   lid_topic /sentry/livox/lidar 由 Gazebo 的 libros2_livox.so 发布（CustomMsg）
+#   imu_topic /sentry/livox/imu  由 gazebo_ros_imu_sensor 发布
+#   注意 lidar_type 必须是 1（AVIA）：
+#   FAST_LIO ROS2 分支只有 lidar_type==1 才订阅 CustomMsg，
+#   4（MID360）走的是 PointCloud2 分支，而仿真 PointCloud2 没有逐点时间字段。
+#
+# /** 表示这份参数对任意节点名都生效（fast_lio 节点在 /sentry 下也能匹配）。
+# =============================================================================
+
+/**:
+  ros__parameters:
+    # ---- 全局建图参数 ----
+    feature_extract_enable: false      # 不做特征提取，直接把点云当面点用
+    point_filter_num: 1                # 每帧全保留（原 3）：窄洞/贴墙时点本来就少，再抽稀更容易 effct_feat_num<1 退化
+    max_iteration: 3                   # 每帧 IEKF 最大迭代次数
+    filter_size_surf: 0.3              # 面点降采样体素（原 0.5）：体素更小，小空间里保留更多匹配点
+    filter_size_map: 0.3               # 地图降采样体素（原 0.5）：与 surf 对齐，提高匹配点密度
+    cube_side_length: 1000.0           # ikd-Tree 地图立方体边长（米）
+    runtime_pos_log_enable: false      # 不记录运行日志
+    map_file_path: "./test.pcd"        # 点云存盘路径（pcd_save_en=false 时不会用到）
+
+    # ---- 输入话题 ----
+    common:
+      lid_topic: "/sentry/livox/lidar" # 订阅的 CustomMsg 话题（在 /sentry 命名空间下）
+      imu_topic: "/sentry/livox/imu"   # 订阅的 IMU 话题（云台已改物理驱动，角速度真实）
+      time_sync_en: false              # 仿真里雷达和 IMU 共用 /clock，不需要外部同步
+      time_offset_lidar_to_imu: 0.0    # 雷达相对 IMU 的时间偏移（秒），未标定保持 0
+
+    # ---- 点云预处理 ----
+    preprocess:
+      lidar_type: 1                    # 1=AVIA（CustomMsg）；4=MID360 会改用 PointCloud2，不适用
+      scan_line: 4                     # 线数；仿真 CustomPoint.line 恒为 0，只要 >=1 都能通过
+      blind: 0.3                       # 丢弃 0.3 m 内的点（原 0.5）：隧道宽~0.9m、车居中时墙~0.45m，0.5 会把墙点全滤掉导致无有效点；降到 0.3 保留近墙点（自车云台更近，仍被滤掉）
+      timestamp_unit: 3                # AVIA 分支不读这个值，保留上游默认
+      scan_rate: 10                    # 点云频率 10 Hz
+
+    # ---- 紧耦合里程计与建图（IMU 预积分 + 迭代卡尔曼滤波）----
+    mapping:
+      acc_cov: 0.1                     # 加速度计噪声协方差（越大越不信任加速度计）
+      gyr_cov: 0.1                     # 陀螺仪噪声协方差（越大越不信任陀螺仪）
+      b_acc_cov: 0.0001                # 加速度计零偏随机游走噪声
+      b_gyr_cov: 0.0001                # 陀螺仪零偏随机游走噪声
+      fov_degree: 360.0                # 雷达视场角（Mid-360 全向 360°）
+      det_range: 100.0                 # 雷达最大探测距离（米）
+      extrinsic_est_en: false          # 仿真安装关系已知，关闭在线外参估计
+      extrinsic_T: [0.0, 0.0, 0.0]     # IMU 相对雷达的平移：仿真共点，为 0
+      extrinsic_R: [1.0, 0.0, 0.0,
+                    0.0, 1.0, 0.0,
+                    0.0, 0.0, 1.0]     # IMU 相对雷达的旋转：仿真同向，单位矩阵
+
+    # ---- 输出开关 ----
+    publish:
+      path_en: true                    # 发布 /sentry/path 轨迹
+      effect_map_en: false             # 不发布 /sentry/cloud_effected（有效点云）
+      map_en: true                     # 发布 /sentry/Laser_map（建图点云）
+      scan_publish_en: true            # 发布 /sentry/cloud_registered（导航/调试需要）
+      dense_publish_en: false          # 不发布去畸变后的稠密点云（仿真不需要）
+      scan_bodyframe_pub_en: true      # 发布 body 系点云 /sentry/cloud_registered_body
+
+    # ---- 点云地图存盘 ----
+    pcd_save:
+      pcd_save_en: false               # 仿真不存盘
+      interval: -1                     # -1 表示不按间隔存盘

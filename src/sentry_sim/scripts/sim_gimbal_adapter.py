@@ -39,7 +39,8 @@ import math
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Float64
+from std_msgs.msg import Bool, Float64
+from rclpy.duration import Duration
 
 from sentry_interfaces.msg import GimbalCmd
 
@@ -65,6 +66,8 @@ class SimGimbalAdapter(Node):
         self.joint_sub = self.create_subscription(
             JointState, '/sentry/joint_states', self.on_joint_state, 10
         )
+        self.hold_until = self.get_clock().now()
+        self.create_subscription(Bool, '/sentry/tunnel_gimbal_hold', self.on_tunnel_hold, 10)
 
         # 当前目标角度
         self.big_yaw = 0.0
@@ -128,12 +131,15 @@ class SimGimbalAdapter(Node):
 
     def on_cmd(self, msg):
         now = self.get_clock().now()
+        tunnel_hold = now < self.hold_until
         dt = (now - self.last_time).nanoseconds / 1e9
         self.last_time = now
         # 防止第一次收到速度指令时 dt 过大
         dt = min(max(dt, 0.0), 0.5)
 
         if msg.mode == GimbalCmd.MODE_RATE:
+            if tunnel_hold:
+                return
             # 速度模式：大 yaw 直接给角速度，小 yaw / pitch 继续按时间积分
             self.rate_mode = True
             self.bigyaw_velocity = msg.big_yaw_rate
@@ -142,7 +148,7 @@ class SimGimbalAdapter(Node):
         else:
             # 绝对角度模式
             # auto_spin 时保留大 yaw 连续旋转，只更新小 yaw / pitch
-            if not self.auto_spin:
+            if not self.auto_spin or tunnel_hold:
                 self.rate_mode = False
                 self.big_yaw = msg.big_yaw
             self.small_yaw = msg.small_yaw
@@ -153,6 +159,12 @@ class SimGimbalAdapter(Node):
         self.pitch = self.clamp(self.pitch, self.pitch_limit)
 
         self.publish_commands()
+
+    def on_tunnel_hold(self, msg):
+        if msg.data and self.get_clock().now() >= self.hold_until:
+            self.rate_mode = False
+            self.big_yaw = self.cur_bigyaw
+        self.hold_until = self.get_clock().now() + Duration(seconds=0.4 if msg.data else 0.0)
 
     def servo_velocity(self, target, current, kp, vmax):
         # 连续关节角可能累计到几百弧度，取最短旋转方向
@@ -178,7 +190,8 @@ class SimGimbalAdapter(Node):
             bigyaw_v = self.bigyaw_velocity
         else:
             bigyaw_v = self.servo_velocity(
-                self.big_yaw, self.cur_bigyaw, self.bigyaw_kp, self.bigyaw_vmax)
+                self.big_yaw, self.cur_bigyaw, self.bigyaw_kp,
+                max(self.bigyaw_vmax, 3.5) if now < self.hold_until else self.bigyaw_vmax)
 
         smallyaw_v = self.servo_velocity(
             self.small_yaw, self.cur_smallyaw, self.servo_kp, self.servo_vmax)

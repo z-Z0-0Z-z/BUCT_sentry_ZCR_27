@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <!--
   文件来源：本项目自定义消息包，遵循 ROS 2 官方 package.xml 格式。
-  文件作用：定义仿真/真机共用的云台指令消息。
+  文件作用：定义仿真/真机共用的云台指令和比赛状态消息。
 -->
 <package format="3">
     <name>sentry_interfaces</name>

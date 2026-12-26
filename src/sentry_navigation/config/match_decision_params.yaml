@@ -1,0 +1,22 @@
+# RMUL 3V3 哨兵导航决策参数。阈值为战队策略参数，可按实战调整。
+/**:
+  ros__parameters:
+    team_color: blue
+/sentry/sentry_patrol:
+  ros__parameters:
+    match_state_timeout: 2.0   # 比赛状态失联时暂停导航
+    low_health_percent: 35.0
+    recovered_health_percent: 80.0
+    low_ammo: 15
+    recovered_ammo: 50
+    opening_seconds: 12.0
+    endgame_seconds: 20.0
+    retry_cooldown: 3.0
+    decision_period: 0.1
+    hold_position_tolerance: 0.45   # 守点被推离时重新回到目标位置
+    contest_dwell_seconds: 2.5      # 持续争夺时在中央控制区内换位
+    # 蓝方地图坐标 x,y,yaw；红方使用场地中心 (6,4) 的 180° 镜像。
+    supply_poses: [10.65, 1.0, 0.0, 10.45, 1.55, 0.0, 11.25, 1.35, 0.0]
+    center_poses: [6.0, 4.0, 0.0, 5.65, 4.25, 0.0, 6.35, 3.75, 0.0]
+    contest_poses: [6.35, 3.5, 0.0, 5.65, 4.5, 0.0, 6.0, 4.0, 0.0]
+    guard_poses: [6.0, 3.7, 0.0, 6.0, 4.3, 0.0]

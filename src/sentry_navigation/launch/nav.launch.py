@@ -8,7 +8,7 @@
     1) Nav2：map_server + AMCL + planner + controller + BT（namespace=sentry）
     2) nav2_start：等 /sentry/scan 和 map->base_link 就绪后手动激活 lifecycle
     3) mid360_scan_accumulator：Mid-360 点云多帧累积成 /sentry/scan
-    4) 可选：哨兵巡逻决策树
+    4) 可选：哨兵比赛决策树
 
 调用方：
   仿真：sentry_sim/launch/sim.launch.py 在机器人生成后 include 本文件
@@ -25,7 +25,7 @@ from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDesc
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node, PushRosNamespace, SetRemap
+from launch_ros.actions import Node, PushRosNamespace, SetParameter, SetRemap
 
 
 def generate_launch_description():
@@ -50,7 +50,14 @@ def generate_launch_description():
     )
     patrol_arg = DeclareLaunchArgument(
         'patrol', default_value='false',
-        description='是否启动哨兵巡逻决策树',
+        description='是否启动哨兵比赛决策树',
+    )
+    simulate_match_arg = DeclareLaunchArgument(
+        'simulate_match', default_value='false',
+        description='是否使用仿真比赛状态（真机等待外部比赛状态）',
+    )
+    match_sim_params_arg = DeclareLaunchArgument(
+        'match_sim_params_file', default_value=os.path.join(pkg_share, 'config', 'match_sim_params.yaml'),
     )
     map_arg = DeclareLaunchArgument('map', default_value=default_map)
     # 注意：参数名不能叫 params_file。
@@ -118,36 +125,51 @@ def generate_launch_description():
         executable='mid360_scan_accumulator',
         name='mid360_scan_accumulator',
         output='screen',
-        parameters=[{
-            'use_sim_time': use_sim_time,
-            'target_frame': 'base_link',   # 输出的 /sentry/scan 在 base_link 系下
-            'accum_frame': 'odom',         # 攒点用的固定世界系（不随车动）
-            'window_sec': 2.5,             # 累积最近 2.5 秒的点云（3 rad/s × 2.5 s > 2π）
-            'publish_rate': 10.0,          # /sentry/scan 发布频率（Hz）
-            'min_height': 0.12,            # 只保留高度 0.12 m 以上的点（去掉地面）
-            'max_height': 0.45,            # 只保留高度 0.45 m 以下的点（去掉高台面）
-            'range_min': 0.3,              # 最近有效距离（米）
-            'range_max': 12.0,             # 最远有效距离（米）
-            'self_radius': 0.45,           # 自车半径：去掉 0.45 m 内的云台结构点
-            'voxel_size': 0.05,            # 体素降采样格子大小（5 cm）
-            'angle_bins': 720,             # 一圈切成 720 个角度箱
-            'point_step': 2,               # 每 2 个点取 1 个，降低 CPU
-        }],
+        parameters=[os.path.join(pkg_share, 'config', 'mid360_scan_params.yaml'),
+                    {'use_sim_time': use_sim_time}],
     )
 
     # =========================================================================
-    # 5. 巡逻决策树（可选）
-    # 说明：sentry_patrol.py 内部用 BasicNavigator(namespace='sentry')，
-    #       节点名和 action 都在 /sentry 下。
+    # 5. 比赛决策树（可选）
+    # 说明：比赛状态驱动目标切换，所有目标经统一导航代理执行。
     # =========================================================================
     sentry_patrol = Node(
         package='sentry_navigation',
         executable='sentry_patrol',
         name='sentry_patrol',
         output='screen',
-        parameters=[{'use_sim_time': use_sim_time}],
+        parameters=[os.path.join(pkg_share, 'config', 'match_decision_params.yaml'),
+                    {'use_sim_time': use_sim_time}],
         # 只有 patrol:=true 时才启动
         condition=IfCondition(patrol),
+    )
+    match_simulator = GroupAction(
+        condition=IfCondition(patrol),
+        actions=[Node(
+            package='sentry_navigation',
+            executable='match_simulator',
+            name='match_simulator',
+            output='screen',
+            parameters=[os.path.join(pkg_share, 'config', 'match_decision_params.yaml'),
+                        LaunchConfiguration('match_sim_params_file'), {'use_sim_time': use_sim_time}],
+            condition=IfCondition(LaunchConfiguration('simulate_match')),
+        )],
+    )
+
+    # =========================================================================
+    # 6.5 统一导航目标代理与最终速度仲裁
+    # 说明：对外提供 /sentry/navigate_to_pose（兼容旧的 _vt 接口）。
+    #       通道更短时提前对准并闭环穿洞，普通目标由 Nav2 执行。
+    #       放进 sentry_group 以获得 /sentry 命名空间
+    #       和 /tf -> /sentry/tf 重映射（和其它节点一致）。
+    # =========================================================================
+    tunnel_nav_proxy = Node(
+        package='sentry_navigation',
+        executable='tunnel_nav_proxy',
+        name='tunnel_nav_proxy',
+        output='screen',
+        parameters=[os.path.join(pkg_share, 'config', 'tunnel_nav_params.yaml'),
+                    {'use_sim_time': use_sim_time}],
     )
 
     # =========================================================================
@@ -162,13 +184,36 @@ def generate_launch_description():
         nav2_start,
         scan_accumulator,
         sentry_patrol,
+        match_simulator,
+        tunnel_nav_proxy,
     ])
 
     return LaunchDescription([
+        # bond 心跳超时放宽到 30 s（默认 4 s）。
+        # 官方 bringup 只给 lifecycle_manager 传 use_sim_time/autostart/node_names，
+        # 不传 params_file，所以 nav2_params.yaml 里的 bond_timeout 读不到；
+        # 这里用全局 SetParameter 覆盖两个 lifecycle_manager 的该参数。
+        # WSL/Fast DDS 偶发丢心跳，4 s 内 bond 来不及 form，会误判
+        # "Server xxx was unable to be reached after 4.00s by bond" 导致启动失败。
+        SetParameter(name='bond_timeout', value=30.0),
         use_sim_time_arg,
         patrol_arg,
+        simulate_match_arg,
+        match_sim_params_arg,
         map_arg,
         params_arg,
-        nav2,
+        GroupAction([
+            # Humble 的 action 由三个服务、两个话题组成，逐项隔离公开的代理接口。
+            *[SetRemap(
+                '/sentry/navigate_to_pose/_action/' + endpoint,
+                '/sentry/navigate_to_pose_internal/_action/' + endpoint)
+              for endpoint in ('send_goal', 'get_result', 'cancel_goal', 'feedback', 'status')],
+            SetRemap('cmd_vel_smoothed', 'cmd_vel_nav_smoothed'),
+            SetRemap('behavior_server:cmd_vel', 'cmd_vel_nav'),
+            SetParameter(
+                name='default_nav_to_pose_bt_xml',
+                value=os.path.join(pkg_share, 'behavior_trees', 'navigate_to_pose.xml')),
+            nav2,
+        ]),
         sentry_group,
     ])

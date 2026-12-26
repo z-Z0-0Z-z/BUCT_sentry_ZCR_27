@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <robot name="sentry_sim" xmlns:xacro="http://ros.org/wiki/xacro">
-  <!-- 仿真开关：fixed_base=true 时钉住底盘并去掉底盘速度插件。
-       来源：本项目；第 3 块 FAST-LIO 自旋验证用。
-       launch 不传这个参数时取默认值 false，底盘速度插件正常加载。 -->
-  <xacro:arg name="fixed_base" default="false"/>
   <xacro:include filename="$(find sentry_description)/urdf/sentry.urdf"/>
 
     <!-- =========================================================================
@@ -134,25 +130,20 @@
          放在所有 link/joint 之后，生成的顺序才是 <static> 再 <plugin>。
     ========================================================================= -->
     <gazebo>
-        <!-- 底盘平面移动插件（2026-12-15 替换）。
-             来源：本项目自写 src/gazebo_ros_planar_base.cpp。
+        <!-- 底盘平面移动插件（只驱动，不再提供里程计）。
+             来源：本项目自写 src/my_gazebo_ros_planar_move.cpp。
              作用：只给 base_link 施加速度，保持出生高度和近水平姿态；
-                   发布 /sentry/odom 和 odom -> base_link 的 TF。
+                   订阅 /sentry/cmd_vel。
+                   不发布 odom、不广播 TF —— 定位完全由 FAST-LIO + lio_odom_bridge 负责。
              为什么不用官方 gazebo_ros_planar_move：
                官方插件每帧对整个 model 重设速度，会把云台关节角速度一起清零。
-             注意：插件内部订阅 cmd_vel、发布 odom，都是相对名，
-                   加上 namespace /sentry 后就是 /sentry/cmd_vel、/sentry/odom；
-                   TF 广播用的是 tf2 默认的绝对话题 /tf，
-                   这里用 <remapping>/tf:=tf</remapping> 改成相对名，
-                   加上 namespace 后发布到 /sentry/tf。 -->
-        <xacro:unless value="$(arg fixed_base)">
-          <plugin name="planar_base" filename="libmy_gazebo_ros_planar_move.so">
-              <ros>
-                  <namespace>/sentry</namespace>
-                  <remapping>/tf:=tf</remapping>
-              </ros>
-          </plugin>
-        </xacro:unless>
+             注意：插件内部订阅 cmd_vel 是相对名，
+                   加上 namespace /sentry 后就是 /sentry/cmd_vel。 -->
+        <plugin name="planar_base" filename="libmy_gazebo_ros_planar_move.so">
+            <ros>
+                <namespace>/sentry</namespace>
+            </ros>
+        </plugin>
 
     <!-- =====================================================================
          云台三个关节速度电机（2026-12-15）

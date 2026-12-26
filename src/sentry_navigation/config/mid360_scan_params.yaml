@@ -1,0 +1,16 @@
+# Mid-360 激光累积与动态障碍记忆。
+/sentry/mid360_scan_accumulator:
+  ros__parameters:
+    target_frame: base_link
+    accum_frame: odom
+    window_sec: 2.5             # 定位扫描累积窗口
+    obstacle_window_sec: 4.5    # 遮挡或暂时漏检时保留障碍
+    obstacle_clear_confirm_sec: 0.35  # 两帧实测空闲射线的最大间隔
+    publish_rate: 10.0
+    min_height: 0.08
+    max_height: 0.45
+    range_min: 0.3
+    range_max: 12.0
+    self_radius: 0.38
+    angle_bins: 720
+    point_step: 2

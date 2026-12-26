@@ -13,7 +13,6 @@
     <depend>gazebo_ros</depend>
     <depend>geometry_msgs</depend>
     <depend>nav_msgs</depend>
-    <depend>tf2_ros</depend>
     <depend>std_msgs</depend>
 
     <buildtool_depend>ament_cmake</buildtool_depend>
@@ -38,6 +37,12 @@
 
     <!-- 导航 -->
     <exec_depend>sentry_navigation</exec_depend>
+    <test_depend>gazebo_msgs</test_depend>
+    <test_depend>action_msgs</test_depend>
+    <test_depend>nav2_msgs</test_depend>
+    <test_depend>lifecycle_msgs</test_depend>
+    <test_depend>tf2_ros</test_depend>
+    <test_depend>python3-numpy</test_depend>
 
     <export>
         <build_type>ament_cmake</build_type>

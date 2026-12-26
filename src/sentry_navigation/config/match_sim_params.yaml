@@ -1,0 +1,17 @@
+# 可复现的仿真比赛事件，时间从模拟比赛开始计（秒）。
+# -1 表示保留上次的血量、弹量或控制度。比赛时长仅用于快速测试。
+/sentry/match_simulator:
+  ros__parameters:
+    preparation_seconds: 3.0
+    duration_seconds: 90.0
+    publish_period: 0.2
+    supply_bounds: [9.5, 12.0, 0.0, 2.0]  # 蓝方补给区 xmin,xmax,ymin,ymax；红方镜像
+    supply_margin: 0.30                    # 车体进入区域后开始累计停留时间
+    supply_dwell_seconds: 3.0
+    event_times: [0.0, 12.0, 24.0, 36.0, 57.0, 70.0, 80.0]
+    event_health_percent: [100.0, 90.0, 65.0, 25.0, -1.0, 60.0, -1.0]
+    event_ammo_remaining: [80, 60, 38, 10, -1, 45, -1]
+    event_own_control: [100.0, 100.0, 85.0, 70.0, 50.0, 38.0, 30.0]
+    event_opponent_control: [100.0, 90.0, 80.0, 75.0, 42.0, 50.0, 24.0]
+    event_center_owner: [0, 1, 2, 2, 1, 2, 1]
+    event_center_contested: [false, false, true, true, false, true, false]

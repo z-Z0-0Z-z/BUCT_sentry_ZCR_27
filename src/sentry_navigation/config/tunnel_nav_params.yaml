@@ -1,0 +1,22 @@
+# 穿洞与最终速度仲裁。速度单位 m/s，距离单位 m，超时单位 s。
+/sentry/tunnel_nav_proxy:
+  ros__parameters:
+    max_speed: 3.2                  # 全向平移合速度
+    braking_reaction_time: 0.45     # 高速制动预留感知和规划延迟
+    braking_deceleration: 4.0       # 制动减速度 m/s²
+    approach_speed: 2.65            # 洞外对准时的速度上限
+    cross_speed: 3.2                # 净空充足时的洞内中心线巡航速度
+    cross_acceleration: 6.0        # 纵向提速上限 m/s²，制动可立即生效
+    cross_obstacle_distance: 0.90   # 临时障碍制动距离（从底盘中心量起）
+    cross_obstacle_lookahead: 3.8    # 高速穿洞提前减速的观察距离
+    gimbal_prepare_distance: 3.3    # 到洞口前开始收云台，缩短穿洞准备时间
+    cross_exit_runout: 0.35         # 后续目标较远时，出洞交接前的缓冲行程
+    cross_handoff_timeout: 1.0      # 出洞后 Nav2 已接单时，等待移动指令的上限
+    cross_exit_blend_sec: 0.20       # 出洞至 Nav2 的速度向量过渡
+    cross_timeout: 15.0             # 每次穿越或退让阶段的超时
+    cross_stall_timeout: 1.8        # 实际无推进时换向脱困
+    approach_timeout: 35.0          # Nav2 导航到入口区域超时
+    traffic_prediction_sec: 1.35    # 预测横穿来车的时间
+    traffic_pass_margin: 0.82       # 预测最小中心距离
+    traffic_pass_offset: 0.52       # 绕到来车后方的横向偏移
+    traffic_pass_timeout: 5.0       # 让行减速时继续保持绕行侧，超过时限交回 Nav2

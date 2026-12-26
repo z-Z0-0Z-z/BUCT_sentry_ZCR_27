@@ -20,13 +20,21 @@
     <exec_depend>python3-numpy</exec_depend>      <!-- 点云矩阵运算 -->
     <exec_depend>geometry_msgs</exec_depend>      <!-- PoseStamped / Twist 消息 -->
     <exec_depend>nav_msgs</exec_depend>           <!-- Odometry 消息 -->
+    <exec_depend>action_msgs</exec_depend>
+    <exec_depend>sentry_interfaces</exec_depend>
     <exec_depend>std_srvs</exec_depend>           <!-- Trigger 服务（查 is_active） -->
+    <exec_depend>std_msgs</exec_depend>
 
     <!-- Nav2 -->
     <exec_depend>nav2_bringup</exec_depend>            <!-- Nav2 官方 launch（bringup_launch.py） -->
+    <exec_depend>nav2_mppi_controller</exec_depend>
     <exec_depend>nav2_msgs</exec_depend>               <!-- ManageLifecycleNodes 服务 -->
-    <exec_depend>nav2_simple_commander</exec_depend>   <!-- BasicNavigator（巡逻节点用） -->
+    <exec_depend>lifecycle_msgs</exec_depend>         <!-- GetState（决策树检查导航生命周期） -->
     <exec_depend>ros2launch</exec_depend>              <!-- ros2 launch -->
+
+    <!-- LIO：fastlio.launch.py 启动 fast_lio/fastlio_mapping -->
+    <exec_depend>fast_lio</exec_depend>          <!-- FAST-LIO 本体（fastlio_mapping 可执行文件） -->
+    <exec_depend>python3-yaml</exec_depend>     <!-- fastlio.launch.py 里 import yaml 读参数文件 -->
 
     <export>
         <build_type>ament_cmake</build_type>

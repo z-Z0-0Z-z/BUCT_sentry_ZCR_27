@@ -1,3 +1,4 @@
+# 【属于 RViz 显示配置】定义导航调试界面（模型、地图、激光、路径、TF），供仿真与导航可视化使用。
 # =============================================================================
 # 文件来源：
 #   本项目编写，格式遵循 ROS 2 官方 RViz2 配置文件规范。
@@ -12,11 +13,13 @@
 #     5) Path：Nav2 全局路径（/sentry/plan）
 #     6) PointCloud2：Mid-360 点云（/sentry/livox/lidar/pointcloud）
 #     7) Odometry：/sentry/odom
+#     8) Global Costmap：/sentry/global_costmap/costmap
+#     9) Local Costmap：/sentry/local_costmap/costmap
 #
 # 说明：
 #   Fixed Frame 设为 map：Nav2 在 map 坐标系下规划；
-#   map -> odom 由 sim.launch.py 的 static_map_odom 发布（/sentry/tf_static），
-#   odom -> base_link 由底盘插件发布（/sentry/tf）。
+#   map -> odom、odom -> base_link 都由 lio_odom_bridge 发布
+#   （分别在 /sentry/tf_static 和 /sentry/tf），仿真定位只用 FAST-LIO。
 # =============================================================================
 Panels:
   - Class: rviz_common/Displays
@@ -87,6 +90,41 @@ Visualization Manager:
       Alpha: 0.7
       Color Scheme: map
       Draw Behind: true
+
+    # 全局和滚动局部代价地图，使用 Nav2 costmap 专用配色。
+    - Class: rviz_default_plugins/Map
+      Name: Global Costmap
+      Enabled: true
+      Topic:
+        Value: /sentry/global_costmap/costmap
+        Depth: 1
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+      Update Topic:
+        Value: /sentry/global_costmap/costmap_updates
+        Depth: 5
+        Durability Policy: Volatile
+        Reliability Policy: Reliable
+      Alpha: 0.40
+      Color Scheme: costmap
+      Draw Behind: false
+
+    - Class: rviz_default_plugins/Map
+      Name: Local Costmap
+      Enabled: true
+      Topic:
+        Value: /sentry/local_costmap/costmap
+        Depth: 1
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+      Update Topic:
+        Value: /sentry/local_costmap/costmap_updates
+        Depth: 5
+        Durability Policy: Volatile
+        Reliability Policy: Reliable
+      Alpha: 0.55
+      Color Scheme: costmap
+      Draw Behind: false
 
     # -------------------------------------------------------------------------
     # 2D 激光：由 Mid-360 点云累积得到，话题 /sentry/scan。

@@ -1,0 +1,19 @@
+# 来源：本项目编写，参照 ZCR_27_sentry 的 lio_bridge_sim.yaml（增加 /sentry 命名空间前缀）。
+# 作用：仿真里 LIO 翻译官（lio_odom_bridge）的参数。
+#       map_frame 非空时，翻译官会按下面的出生位姿发布一次静态 map -> odom，
+#       让 LIO 的 odom 原点和地图里的出生点对齐。
+#       出生位姿必须和 sim.launch.py 里 spawn_entity 的出生位姿一致。
+# 注意：节点在 /sentry 命名空间下，参数顶层键必须写全名 /sentry/lio_odom_bridge，
+#       写 lio_odom_bridge 匹配不到节点，参数不会生效。
+/sentry/lio_odom_bridge:
+  ros__parameters:
+    use_sim_time: true
+    # 平面物理底盘提供实测速度；LIO 正常时校正预测，退化时保持连续定位。
+    fuse_planar_feedback: true
+    # map -> odom 的父坐标系（map 是 Nav2 地图坐标系）
+    map_frame: "map"
+    # 出生位姿：LIO 启动时 base_link 在 map 中的位置和朝向
+    initial_x: 10.05
+    initial_y: 0.50
+    initial_z: 0.012
+    initial_yaw: 3.14159
