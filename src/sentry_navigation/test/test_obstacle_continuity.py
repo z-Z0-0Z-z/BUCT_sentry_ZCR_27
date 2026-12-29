@@ -115,6 +115,12 @@ class ObstacleContinuityTest(unittest.TestCase):
         self.assertLess(braking_speed(1.5 - 0.90, 0.45, 4.0), 1.2)
         self.assertEqual(braking_speed(0.0, 0.45, 4.0), 0.0)
 
+    def test_tunnel_speed_is_continuous_across_alignment_thresholds(self):
+        for before, after in (((0.0749, 0.0), (0.0751, 0.0)),
+                              ((0.04, 0.1599), (0.04, 0.1601))):
+            self.assertAlmostEqual(tunnel_forward_limit(*before, 3.2),
+                                   tunnel_forward_limit(*after, 3.2), delta=0.02)
+
     def test_stalled_chassis_moves_away_from_close_obstacle(self):
         nav_cmd = Twist()
         nav_cmd.linear.x = 2.0

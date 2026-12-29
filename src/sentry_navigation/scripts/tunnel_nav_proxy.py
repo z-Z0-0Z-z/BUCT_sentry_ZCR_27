@@ -73,12 +73,7 @@ def tunnel_forward_limit(lateral_error, yaw_error, speed):
     # 只有实际横向包络逼近侧壁时才停车，否则边走边纠正。
     extent = HALF_BASE * (abs(math.cos(yaw_error)) + abs(math.sin(yaw_error)))
     margin = TUNNEL_HALF_WIDTH - abs(lateral_error) - extent
-    if margin <= 0.012:
-        return 0.0
-    if abs(yaw_error) > 0.16 or abs(lateral_error) > 0.075:
-        return min(speed, max(0.25, 8.0 * margin))
-    # 高速通过时只在横向净空充足的区域保持巡航，偏离中线时连续减速。
-    return min(speed, max(0.25, speed * (margin - 0.012) / (0.085 - 0.012)))
+    return speed * max(0.0, min(1.0, (margin - 0.012) / (0.085 - 0.012)))
 
 
 def braking_speed(gap, reaction_time, deceleration):
@@ -173,7 +168,6 @@ class TunnelNavProxy(Node):
         self.create_timer(1.0 / 30.0, self.publish_cmd)
         self.create_timer(0.1, self.prepare_gimbal)
         self.declare_parameter('cross_speed', 3.2)
-        self.declare_parameter('approach_speed', 2.65)
         self.declare_parameter('cross_acceleration', 6.0)
         self.declare_parameter('cross_obstacle_distance', 0.90)
         self.declare_parameter('cross_obstacle_lookahead', 3.8)
@@ -712,29 +706,10 @@ class TunnelNavProxy(Node):
         self.preparing = True
         self.prepare_gimbal()
 
-    def start_crossing(self, cur, entry):
-        self.prepare_for_entry(cur, entry)
-        self.preparing = True
-        self.prepare_gimbal()
-        delta = np.asarray(entry[:2]) - cur[:2]
-        distance = float(np.linalg.norm(delta))
-        c, s = math.cos(cur[2]), math.sin(cur[2])
-        if distance > 0.16:
-            velocity = delta / distance * min(
-                self.get_parameter('approach_speed').value, max(0.4, distance))
-        else:
-            # 即使从已到达的洞口开始，也立即生成向通道的前进指令。
-            velocity = np.array([self.cross_direction * 0.6, 0.0])
-        self.set_cross_cmd(c * velocity[0] + s * velocity[1],
-                           -s * velocity[0] + c * velocity[1],
-                           bounded(2.5 * wrap(entry[2] - cur[2]), 1.2))
-        self.crossing = True
-
     def approach(self, tunnel, entry, outer):
         cur = self.current_pose()
         self.prepare_for_entry(cur, entry)
         if self.can_takeover(cur, entry, tunnel):
-            self.start_crossing(cur, entry)
             return cur, None, None
         handle = self.start_nav(self.pose_msg(entry), '', outer)
         if handle is None:
@@ -745,14 +720,11 @@ class TunnelNavProxy(Node):
             cur = self.current_pose()
             self.prepare_for_entry(cur, entry)
             if self.can_takeover(cur, entry, tunnel):
-                # 在正常路径仍在运动时接管，随后在外侧同时横移、转向和收云台。
-                self.start_crossing(cur, entry)
-                handle.cancel_goal_async()
+                # 趁 Nav2 还在移动时接管。
                 return cur, handle, result
             if result.done():
                 if result.result().status == GoalStatus.STATUS_SUCCEEDED and cur:
-                    self.start_crossing(cur, entry)
-                    return cur, handle, result
+                    return cur, None, None
                 return None
             time.sleep(0.02)
         self.cancel_nav(handle, result)
@@ -769,7 +741,8 @@ class TunnelNavProxy(Node):
         exit_target = exit_[0]
         if outer.request.pose.header.frame_id == 'map' and math.hypot(goal.x - exit_[0], goal.y - exit_[1]) > 0.9:
             exit_target += direction * self.get_parameter('cross_exit_runout').value
-        start = last = self.now()
+        start = self.now()
+        last = start - 0.02
         blocked_since = None
         edge_stamp = -math.inf
         previous_edge = np.empty((0, 2))
@@ -793,7 +766,12 @@ class TunnelNavProxy(Node):
         final_handle = None
         final_result = None
         final_sent = -math.inf
-        last_world_vx = math.cos(yaw) * self.tunnel_cmd.linear.x - math.sin(yaw) * self.tunnel_cmd.linear.y
+        last_world_vx = None
+        if not self.preparing:
+            self.preparing = True
+            self.prepare_gimbal()
+        if old_handle is not None:
+            old_handle.cancel_goal_async()
         self.get_logger().info('%s隧道：进入闭环穿越' % tunnel.name)
 
         while rclpy.ok() and not outer.is_cancel_requested:
@@ -803,6 +781,7 @@ class TunnelNavProxy(Node):
             timed_out = now - start > self.get_parameter('cross_timeout').value
             if self.feedback is None or now - self.feedback_stamp > 0.35:
                 self.set_cross_cmd()
+                self.crossing = True
                 last_world_vx = 0.0
                 progress_time = now
                 if timed_out:
@@ -813,7 +792,10 @@ class TunnelNavProxy(Node):
 
             measured = self.feedback
             c, s = math.cos(yaw), math.sin(yaw)
-            x += (c * measured.linear.x - s * measured.linear.y) * dt
+            measured_world_vx = c * measured.linear.x - s * measured.linear.y
+            if last_world_vx is None:
+                last_world_vx = measured_world_vx
+            x += measured_world_vx * dt
             y += (s * measured.linear.x + c * measured.linear.y) * dt
             yaw = wrap(yaw + measured.angular.z * dt)
             # 仿真融合桥接已使用连续的累计底盘位移，避免重复积分导致偏移。
@@ -892,20 +874,14 @@ class TunnelNavProxy(Node):
                 self.get_logger().info('%s隧道：出洞，连续交还 Nav2' % tunnel.name)
                 return final_handle
 
-            # 洞外同步调整横向距离、车体朝向和云台，给对准预留运动距离。
-            forward = min(speed, max(0.0, remaining * 3.0))
-            aligned = abs(lateral_error) < 0.055 and abs(yaw_error) < 0.15
             entry_distance = -direction * (x - tunnel.center_x)
-            aligning = not retreat and entry_distance > SUPPORT_HALF_LENGTH + HALF_BASE
-            if aligning:
-                forward = min(self.get_parameter('approach_speed').value, max(0.0, remaining * 3.0))
-                if not aligned:
-                    # 未对准时向入口外侧的中心线汇合，尽量保留纵向速度；
-                    # 只在即将碰到侧壁的情况下限制纵向分量。
-                    gate_distance = entry_distance - SUPPORT_HALF_LENGTH - HALF_BASE - 0.10
-                    forward = min(forward, max(0.0, gate_distance * 1.8))
-            else:
-                forward = tunnel_forward_limit(lateral_error, yaw_error, forward)
+            entry_gap = max(0.0, entry_distance - tunnel_clear_distance(yaw)) if not retreat else 0.0
+            aligning = entry_gap > 0.0
+            lane_speed = tunnel_forward_limit(lateral_error, yaw_error, speed)
+            # 在到达支撑前按剩余距离降到侧向净空允许的速度。
+            forward = min(speed, math.sqrt(2.0 * deceleration * max(0.0, remaining)),
+                          math.sqrt(lane_speed**2 + 2.0 * deceleration * entry_gap))
+            if not aligning:
                 if reversals:
                     forward = min(forward, 0.65)
                 if self.pitch is not None and abs(self.pitch) > 0.035:
@@ -929,7 +905,7 @@ class TunnelNavProxy(Node):
                     forward = min(forward, 1.0)
             forward = min(forward, max(0.0, motion * last_world_vx) + acceleration * dt)
             world_vx = motion * forward
-            world_vy = bounded(2.5 * lateral_error, 1.0 if aligning else 0.4)
+            world_vy = bounded(lateral_error * (3.2 if aligning else 2.5), 1.0 if aligning else 0.4)
             wz = bounded(3.0 * yaw_error, 1.3 if aligning else 0.8)
 
             # 用独立的近距离扫描检查实际通道，不把洞顶当成堵塞。
@@ -946,11 +922,9 @@ class TunnelNavProxy(Node):
                 # 通道两侧墙面距中线 0.40m；留出壁面投影误差裕量。
                 # 0.58m 检查带覆盖 0.55m 底盘，滤掉侧壁反射的投影误差。
                 offset = np.abs(y + py - tunnel.center_y)
-                # 高速时上一帧重投影可能落入实体底盘内部（自车或屋顶回波）。
-                # 保留底盘表面附近的真实障碍，滤掉明显落在车体内部的投影点。
-                outside_chassis = np.max(np.abs(points), axis=1) >= HALF_BASE - 0.02
-                in_lane = (offset < 0.29) & outside_chassis
-                close = in_lane & (ahead > 0) & (ahead < lookahead)
+                # 纵向制动只检查车头前方；车身侧面的近距回波由净空约束处理。
+                outside_chassis = np.max(np.abs(points), axis=1) >= HALF_BASE
+                close = (offset < 0.29) & outside_chassis & (ahead >= HALF_BASE) & (ahead < lookahead)
                 core = close & (offset < 0.24)
                 edges = close & ~core
                 # 靠车体侧缘的单个回波可能是洞壁反射或车身回波。
@@ -976,7 +950,7 @@ class TunnelNavProxy(Node):
                     edge_limit = max(0.7, braking_speed(nearest_edge - stop_distance,
                                                         reaction_time, deceleration))
                     world_vx = bounded(world_vx, edge_limit)
-            if aligning and not aligned and cur is not None and not blocked:
+            if aligning and lane_speed < speed and cur is not None and not blocked:
                 # 洞外横移与转向也必须检查真实扫过的车身范围。
                 vx, vy = c * world_vx + s * world_vy, -s * world_vx + c * world_vy
                 length = math.hypot(vx, vy)
@@ -1007,6 +981,7 @@ class TunnelNavProxy(Node):
                 blocked_since = None
             self.set_cross_cmd(c * world_vx + s * world_vy,
                                -s * world_vx + c * world_vy, wz)
+            self.crossing = True
             last_world_vx = world_vx
             if clear and remaining < 0.04 and not retreat and final_handle:
                 self.crossing = False
@@ -1045,7 +1020,6 @@ class TunnelNavProxy(Node):
             if route and not outer.is_cancel_requested:
                 tunnel, entry, exit_ = route
                 travel_heading = 0.0 if exit_[0] > entry[0] else math.pi
-                self.cross_direction = 1 if exit_[0] > entry[0] else -1
                 if trapped:
                     # 已在洞内时即使下一目标要求反向出洞，也保留已经收好的
                     # 云台朝向，避免在狭小净空内重新转动180度。
@@ -1056,10 +1030,6 @@ class TunnelNavProxy(Node):
                     self.hold_yaw = wrap(travel_heading - entry[2])
                 self.get_logger().info('选择%s隧道，提前准备云台和车体航向' % tunnel.name)
                 if trapped:
-                    self.preparing = True
-                    self.prepare_gimbal()
-                    self.set_cross_cmd()
-                    self.crossing = True
                     approach = cur, None, None
                 else:
                     approach = self.approach(tunnel, entry, outer)

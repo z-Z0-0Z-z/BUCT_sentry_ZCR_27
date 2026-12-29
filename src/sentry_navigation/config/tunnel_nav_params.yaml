@@ -4,7 +4,6 @@
     max_speed: 3.2                  # 全向平移合速度
     braking_reaction_time: 0.45     # 高速制动预留感知和规划延迟
     braking_deceleration: 4.0       # 制动减速度 m/s²
-    approach_speed: 2.65            # 洞外对准时的速度上限
     cross_speed: 3.2                # 净空充足时的洞内中心线巡航速度
     cross_acceleration: 6.0        # 纵向提速上限 m/s²，制动可立即生效
     cross_obstacle_distance: 0.90   # 临时障碍制动距离（从底盘中心量起）
